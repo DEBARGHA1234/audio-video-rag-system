@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import AppShell, { FOCUS_ASK_EVENT, StatusPill } from "@/components/AppShell";
 import { MetricCard } from "@/components/MetricCard";
 import { useWorkspaceSession } from "@/contexts/SessionContext";
+import { apiUrl } from "@/lib/api";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 
@@ -352,8 +353,9 @@ export default function Home() {
         mimeType: file.type || "application/octet-stream",
         ...(activeSessionId ? { sessionId: activeSessionId } : {}),
       });
-      const resp = await fetch(`/api/upload?${params.toString()}`, {
+      const resp = await fetch(apiUrl(`/api/upload?${params.toString()}`), {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": file.type || "application/octet-stream",
         },

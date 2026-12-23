@@ -23,9 +23,50 @@ function sanitizeFilename(raw: string): string {
   return base || "upload.bin";
 }
 
+function isAllowedOrigin(origin: string, extraOrigins: string[]): boolean {
+  if (extraOrigins.includes(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1") return true;
+    if (parsed.protocol === "https:" && host.endsWith(".vercel.app")) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 async function startServer() {
   const app = express();
   const server = createServer(app);
+
+  const extraOrigins = ENV.allowedOrigins
+    .split(",")
+    .map(origin => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (typeof origin === "string" && isAllowedOrigin(origin, extraOrigins)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      const reqHeaders = req.headers["access-control-request-headers"];
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        typeof reqHeaders === "string" && reqHeaders.trim()
+          ? reqHeaders
+          : "Content-Type, Authorization, X-File-Name, X-File-Mime, X-Session-Id"
+      );
+    }
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   // Raw binary streaming upload endpoint for audio, video, PDF, DOCX, and text files
   app.post("/api/upload", async (req, res) => {

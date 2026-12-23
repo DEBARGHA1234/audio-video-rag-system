@@ -15,4 +15,5 @@ export const ENV = {
   get port() { return process.env.PORT ?? "3000"; },
   get isProduction() { return process.env.NODE_ENV === "production"; },
   get disableAuth() { return process.env.DISABLE_AUTH === "true"; },
+  get allowedOrigins() { return process.env.ALLOWED_ORIGINS ?? ""; },
 };
