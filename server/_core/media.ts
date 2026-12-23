@@ -126,13 +126,51 @@ export function resolveMimeType(fileName: string, providedMime?: string): string
   return map[ext] || "application/octet-stream";
 }
 
+function formatExecError(tool: string, error: unknown): string {
+  const err = error as {
+    code?: string | number;
+    signal?: string;
+    stdout?: string;
+    stderr?: string;
+    message?: string;
+  };
+  const parts: string[] = [`${tool} failed`];
+  if (err.code !== undefined) parts.push(`exitCode=${String(err.code)}`);
+  if (err.signal) parts.push(`signal=${err.signal}`);
+  const stderr = typeof err.stderr === "string" ? err.stderr.trim() : "";
+  const stdout = typeof err.stdout === "string" ? err.stdout.trim() : "";
+  const message = typeof err.message === "string" ? err.message.trim() : String(error);
+  if (stderr) parts.push(`stderr=${stderr}`);
+  if (stdout) parts.push(`stdout=${stdout}`);
+  if (!stderr && !stdout && message) parts.push(`message=${message}`);
+  return parts.join(" | ");
+}
+
+function redactArgsForLog(args: string[]): string[] {
+  const redacted: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--cookies" && i + 1 < args.length) {
+      redacted.push("--cookies", "[redacted-temp-cookies]");
+      i++;
+      continue;
+    }
+    redacted.push(args[i]);
+  }
+  return redacted;
+}
+
 export async function extractAudioWithFfmpeg(inputPath: string): Promise<string> {
   const outputPath = path.join(os.tmpdir(), `contextcore-audio-${crypto.randomUUID()}.mp3`);
-  await execFileAsync(
-    "ffmpeg",
-    ["-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "64k", outputPath],
-    { timeout: 10 * 60 * 1000 }
-  );
+  try {
+    await execFileAsync(
+      "ffmpeg",
+      ["-y", "-i", inputPath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "64k", outputPath],
+      { timeout: 10 * 60 * 1000 }
+    );
+  } catch (error) {
+    await fsp.rm(outputPath, { force: true }).catch(() => {});
+    throw new Error(formatExecError("ffmpeg", error));
+  }
   const stat = await fsp.stat(outputPath);
   if (stat.size === 0) {
     await fsp.rm(outputPath, { force: true });
@@ -579,17 +617,23 @@ export function extractYouTubeVideoId(rawUrl: string): string | null {
   return candidate && /^[a-zA-Z0-9_-]{11}$/.test(candidate) ? candidate : null;
 }
 
-let cachedYtDlpAvailable: boolean | null = null;
-
-export async function isYtDlpAvailable(): Promise<boolean> {
-  if (cachedYtDlpAvailable !== null) return cachedYtDlpAvailable;
+async function checkYtDlpStatus(): Promise<{ available: boolean; error?: string; code?: string | number }> {
   try {
     await execFileAsync("yt-dlp", ["--version"], { timeout: 5000 });
-    cachedYtDlpAvailable = true;
-  } catch {
-    cachedYtDlpAvailable = false;
+    return { available: true };
+  } catch (error) {
+    const err = error as { code?: string | number };
+    return {
+      available: false,
+      code: err.code,
+      error: formatExecError("yt-dlp", error),
+    };
   }
-  return cachedYtDlpAvailable;
+}
+
+export async function isYtDlpAvailable(): Promise<boolean> {
+  const status = await checkYtDlpStatus();
+  return status.available;
 }
 
 interface YouTubeCaptionTrack {
@@ -861,45 +905,63 @@ async function downloadYouTubeAudioWithYtDlp(videoId: string): Promise<{
     if (sourceCookiesPath) {
       tempCookiesPath = path.join(os.tmpdir(), `contextcore-cookies-${crypto.randomUUID()}.txt`);
       await fsp.copyFile(sourceCookiesPath, tempCookiesPath);
+      console.info(`[YouTube] Copied cookies from ${sourceCookiesPath} to writable temp file.`);
+    } else {
+      console.info("[YouTube] No yt-dlp cookies file found; proceeding without --cookies.");
     }
 
-    const buildArgs = (extraArgs: string[] = []) => [
+    const buildArgs = (formatSelector: string, extraArgs: string[] = []) => [
       "--no-playlist",
       "--no-warnings",
       ...(tempCookiesPath ? ["--cookies", tempCookiesPath] : []),
       ...extraArgs,
       "-f",
-      "bestaudio[ext=m4a]/bestaudio/best",
+      formatSelector,
       "-o",
       outputTemplate,
       ...(ffmpegAvailable ? ["-x", "--audio-format", "mp3", "--audio-quality", "5"] : []),
       watchUrl,
     ];
 
+    const runYtDlp = async (label: string, args: string[]) => {
+      console.info(`[YouTube] Executing (${label}): yt-dlp ${redactArgsForLog(args).join(" ")}`);
+      await execFileAsync("yt-dlp", args, { timeout: 5 * 60 * 1000 });
+    };
+
     try {
-      await execFileAsync("yt-dlp", buildArgs(), { timeout: 5 * 60 * 1000 });
+      await runYtDlp("primary", buildArgs("bestaudio[ext=m4a]/bestaudio/best"));
     } catch (firstError) {
+      const firstFormatted = formatExecError("yt-dlp", firstError);
       const errText = [
         firstError instanceof Error ? firstError.message : String(firstError),
         (firstError as { stderr?: string }).stderr ?? "",
+        (firstError as { stdout?: string }).stdout ?? "",
       ].join("\n");
       if (!errText.includes("Requested format is not available")) {
-        throw firstError;
+        throw new Error(firstFormatted);
       }
       console.warn(
-        `[YouTube] yt-dlp format unavailable for ${videoId}; retrying with web_safari,mweb extractor client.`
+        `[YouTube] yt-dlp format unavailable for ${videoId} (${firstFormatted}); retrying with web_safari,mweb extractor client and bv*+ba/best fallback.`
       );
-      await execFileAsync(
-        "yt-dlp",
-        buildArgs(["--extractor-args", "youtube:player_client=web_safari,mweb"]),
-        { timeout: 5 * 60 * 1000 }
-      );
+      try {
+        await runYtDlp(
+          "fallback-web_safari-mweb",
+          buildArgs("bestaudio[ext=m4a]/bestaudio/bv*+ba/best", [
+            "--extractor-args",
+            "youtube:player_client=web_safari,mweb",
+          ])
+        );
+      } catch (retryError) {
+        throw new Error(
+          `${formatExecError("yt-dlp (fallback)", retryError)} | firstAttempt=${firstFormatted}`
+        );
+      }
     }
 
     const files = await fsp.readdir(tempDir);
     const downloaded = files.find(f => f.startsWith("audio."));
     if (!downloaded) {
-      throw new Error("yt-dlp completed but did not produce an audio file.");
+      throw new Error(`yt-dlp completed but did not produce an audio file in ${tempDir} (files: ${files.join(", ") || "none"}).`);
     }
     const filePath = path.join(tempDir, downloaded);
     const stat = await fsp.stat(filePath);
@@ -951,23 +1013,35 @@ export async function fetchYouTubeTranscript(rawUrl: string): Promise<Extraction
       };
     }
     captionError = `Caption text was too short (${captions.text.length} chars) to be a real transcript.`;
+    console.warn(`[YouTube] Captions insufficient for ${videoId}: ${captionError} Attempting yt-dlp audio fallback.`);
   } catch (err) {
     captionError = err instanceof Error ? err.message : String(err);
-    console.warn(`[YouTube] Captions unavailable for ${videoId}: ${captionError}`);
+    console.warn(`[YouTube] Captions unavailable for ${videoId}: ${captionError} Attempting yt-dlp audio fallback.`);
   }
 
-  const ytDlpInstalled = await isYtDlpAvailable();
-  if (!ytDlpInstalled) {
+  const ytDlpStatus = await checkYtDlpStatus();
+  if (!ytDlpStatus.available) {
+    const missingBinary = ytDlpStatus.code === "ENOENT";
     throw new Error(
       `Could not extract transcript for YouTube video "${fallbackTitle}" (${videoId}). ` +
         `Captions failed (${captionError}). ` +
-        `Fallback audio transcription requires yt-dlp (and optionally ffmpeg) to be installed — e.g. \`winget install yt-dlp.yt-dlp Gyan.FFmpeg\`. ` +
-        `Refusing to index a title/metadata stub.`
+        (missingBinary
+          ? `yt-dlp binary not found in PATH (${ytDlpStatus.error}). Install yt-dlp (and optionally ffmpeg).`
+          : `yt-dlp check failed: ${ytDlpStatus.error}.`)
     );
   }
 
   console.info(`[YouTube] Downloading audio with yt-dlp for "${fallbackTitle}" (${videoId})...`);
-  const downloaded = await downloadYouTubeAudioWithYtDlp(videoId);
+  let downloaded: { filePath: string; tempDir: string; mimeType: string; ffmpegUsed: boolean };
+  try {
+    downloaded = await downloadYouTubeAudioWithYtDlp(videoId);
+  } catch (downloadErr) {
+    const detail = downloadErr instanceof Error ? downloadErr.message : String(downloadErr);
+    throw new Error(
+      `Could not extract transcript for YouTube video "${fallbackTitle}" (${videoId}). ` +
+        `Captions failed (${captionError}). Audio fallback failed: ${detail}`
+    );
+  }
   try {
     const transcribed = await transcribeMediaFile(
       downloaded.filePath,
