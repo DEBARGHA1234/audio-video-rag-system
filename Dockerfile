@@ -1,14 +1,14 @@
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 
 WORKDIR /app
 
 # Install system media tools (ffmpeg, python3 + yt-dlp) and TLS certs
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    ffmpeg \
-    python3 \
-    python3-pip \
+  ca-certificates \
+  curl \
+  ffmpeg \
+  python3 \
+  python3-pip \
   && pip3 install --no-cache-dir --break-system-packages yt-dlp \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/*
