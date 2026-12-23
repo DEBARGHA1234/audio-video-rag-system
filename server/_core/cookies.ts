@@ -1,6 +1,12 @@
 import type { CookieOptions, Request } from "express";
+import { ENV } from "./env";
 
-export function getSessionCookieOptions(_req: Request): CookieOptions {
-  // Preview is public HTTPS in a cross-site frame even when the upstream request is HTTP.
-  return { httpOnly: true, path: "/", sameSite: "none", secure: true };
+export function getSessionCookieOptions(req: Request): CookieOptions {
+  const isSecure = req.protocol === "https" || ENV.isProduction;
+  return {
+    httpOnly: true,
+    path: "/",
+    sameSite: isSecure ? "none" : "lax",
+    secure: isSecure,
+  };
 }

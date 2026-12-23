@@ -22,6 +22,13 @@
   --radius: 0.8rem;
   --background: var(--canvas);
   --foreground: var(--ink);
+  --popover: #ffffff;
+  --popover-foreground: #1d292b;
+  --accent: #edf2f1;
+  --accent-foreground: #1d292b;
+  --muted-foreground: #728085;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
   --primary: #1d292b;
   --primary-foreground: #f7fbfa;
   --border: var(--line);
@@ -42,6 +49,13 @@
   --amber-ink: #f2c86d;
   --background: var(--canvas);
   --foreground: var(--ink);
+  --popover: #09090b;
+  --popover-foreground: #f4f4f5;
+  --accent: #18181b;
+  --accent-foreground: #f4f4f5;
+  --muted-foreground: #a1a1aa;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
   --primary: var(--cyan);
   --primary-foreground: #102328;
   --border: var(--line);
@@ -51,6 +65,13 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-border: var(--border);

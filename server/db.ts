@@ -1,21 +1,68 @@
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
+import { drizzle, type MySql2Database } from "drizzle-orm/mysql2";
+import mysql from "mysql2/promise";
 import { InsertUser, users } from "../drizzle/schema";
-import { ENV } from './_core/env';
 
-let _db: ReturnType<typeof drizzle> | null = null;
+let _db: MySql2Database | null = null;
+let _pool: mysql.Pool | null = null;
+let _warnedSysDb = false;
+
+function buildMysqlPool(connectionString: string): mysql.Pool {
+  const url = new URL(connectionString);
+  const database = url.pathname.replace(/^\/+/, "");
+  if (database === "sys" && !_warnedSysDb) {
+    _warnedSysDb = true;
+    console.warn(
+      "[Database] WARNING: DATABASE_URL points to the MySQL system schema '/sys'. Change it to your application database (e.g., '/contextcore' or '/test') before running migrations."
+    );
+  }
+
+  const requiresSsl =
+    url.hostname.includes("tidbcloud.com") ||
+    url.port === "4000" ||
+    url.searchParams.has("ssl");
+
+  return mysql.createPool({
+    uri: connectionString,
+    ...(requiresSsl ? { ssl: { minVersion: "TLSv1.2", rejectUnauthorized: true } } : {}),
+    waitForConnections: true,
+    connectionLimit: 5,
+  });
+}
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      _pool = buildMysqlPool(process.env.DATABASE_URL);
+      _db = drizzle(_pool);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
+      _pool = null;
     }
   }
   return _db;
+}
+
+export async function checkDbHealth(): Promise<{ status: "operational" | "unconfigured" | "error"; detail: string }> {
+  if (!process.env.DATABASE_URL) {
+    return { status: "unconfigured", detail: "DATABASE_URL is not set" };
+  }
+  try {
+    const url = new URL(process.env.DATABASE_URL);
+    if (url.pathname.replace(/^\/+/, "") === "sys") {
+      return { status: "error", detail: "DATABASE_URL points to read-only '/sys' schema" };
+    }
+    if (!_pool) {
+      _pool = buildMysqlPool(process.env.DATABASE_URL);
+      _db = drizzle(_pool);
+    }
+    await _pool.query("SELECT 1");
+    return { status: "operational", detail: "Connected" };
+  } catch (error) {
+    return { status: "error", detail: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 export async function upsertUser(user: InsertUser): Promise<void> {
@@ -25,7 +72,8 @@ export async function upsertUser(user: InsertUser): Promise<void> {
 
   const db = await getDb();
   if (!db) {
-    throw new Error("Database is not available");
+    console.warn("[Database] Cannot upsert user: database not available");
+    return;
   }
 
   try {
@@ -54,9 +102,6 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     if (user.role !== undefined) {
       values.role = user.role;
       updateSet.role = user.role;
-    } else if (user.openId === ENV.ownerOpenId) {
-      values.role = 'admin';
-      updateSet.role = 'admin';
     }
 
     if (!values.lastSignedIn) {
@@ -87,5 +132,3 @@ export async function getUserByOpenId(openId: string) {
 
   return result.length > 0 ? result[0] : undefined;
 }
-
-// TODO: add feature queries here as your schema grows.

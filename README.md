@@ -1,14 +1,25 @@
 # ContextCore RAG Workspace
 
-React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user template.
+Standalone React / Express / tRPC / Drizzle / Supabase RAG workspace.
 
-- `pnpm dev`: development server; honors `PORT` (default 3000).
+## Scripts
+
+- `pnpm dev`: start the development server (honors `PORT`, default `3000`).
 - `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
-- `pnpm db:migrate`: apply checked-in migrations. `pnpm db:push`: generate and apply new schema changes.
-- `pnpm check` / `pnpm test`: types and application tests.
+- `pnpm db:migrate`: apply checked-in Drizzle migrations.
+- `pnpm db:push`: generate and apply new schema changes.
+- `pnpm check`: run TypeScript type checking.
+- `pnpm test`: run Vitest unit tests.
 
-Start with the Webdev skill's default-template guide. Platform login, storage, payments and service contracts live in its shared references; read the relevant capability before extending its helper.
+## Environment
 
-`server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
+Copy `.env.example` to `.env` and fill in your values:
 
-Platform configuration is readable and editable through `webdev.config`. Default settings are initial values, not enforced constraints. The agent may modify the files, commands and configuration or follow the flexible guide for another stack.
+- `DATABASE_URL`
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `JWT_SECRET`
+- `GEMINI_API_KEY`
+- `PORT`
+- `NODE_ENV`
+- `DISABLE_AUTH` (`true` to bypass login during local development)

@@ -1,12 +1,18 @@
-// Platform values are read at use time. See the Webdev service/authentication skills.
+// Environment values are read at access time so updates in tests/runtime apply immediately.
 export const ENV = {
-  get appId() { return process.env.MANUS_PROJECT_ID ?? ""; },
-  get cookieSecret() { return process.env.MANUS_JWT_SECRET ?? ""; },
   get databaseUrl() { return process.env.DATABASE_URL ?? ""; },
-  get oAuthServerUrl() { return process.env.MANUS_OAUTH_API_URL ?? ""; },
-  // Preserve the legacy hint when supplied; otherwise roles remain application data.
-  get ownerOpenId() { return process.env.OWNER_OPEN_ID ?? ""; },
+  get supabaseUrl() { return process.env.SUPABASE_URL ?? ""; },
+  get supabaseServiceRoleKey() { return process.env.SUPABASE_SERVICE_ROLE_KEY ?? ""; },
+  get jwtSecret() { return process.env.JWT_SECRET ?? ""; },
+  get geminiApiKey() { return process.env.GEMINI_API_KEY ?? ""; },
+  get geminiModel() { return process.env.GEMINI_MODEL || "gemini-3.5-flash-lite"; },
+  get geminiFallbackModel() { return (process.env.GEMINI_FALLBACK_MODEL ?? "").trim(); },
+  get geminiEmbeddingModel() { return process.env.GEMINI_EMBEDDING_MODEL || "gemini-embedding-001"; },
+  get geminiEmbeddingDimensions() {
+    const parsed = Number(process.env.GEMINI_EMBEDDING_DIMENSIONS || "768");
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : 768;
+  },
+  get port() { return process.env.PORT ?? "3000"; },
   get isProduction() { return process.env.NODE_ENV === "production"; },
-  get forgeApiUrl() { return process.env.MANUS_API_URL ?? ""; },
-  get forgeApiKey() { return process.env.MANUS_API_KEY ?? ""; },
+  get disableAuth() { return process.env.DISABLE_AUTH === "true"; },
 };
