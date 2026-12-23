@@ -848,9 +848,18 @@ async function downloadYouTubeAudioWithYtDlp(videoId: string): Promise<{
   const outputTemplate = path.join(tempDir, "audio.%(ext)s");
   const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
 
+  const envCookies = process.env.YTDLP_COOKIES_PATH?.trim();
+  const cookiesPath =
+    envCookies && fs.existsSync(envCookies)
+      ? envCookies
+      : fs.existsSync("/etc/secrets/cookies.txt")
+        ? "/etc/secrets/cookies.txt"
+        : null;
+
   const args = [
     "--no-playlist",
     "--no-warnings",
+    ...(cookiesPath ? ["--cookies", cookiesPath] : []),
     "-f",
     "bestaudio",
     "-o",
