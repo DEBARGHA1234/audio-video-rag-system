@@ -849,27 +849,53 @@ async function downloadYouTubeAudioWithYtDlp(videoId: string): Promise<{
   const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
 
   const envCookies = process.env.YTDLP_COOKIES_PATH?.trim();
-  const cookiesPath =
+  const sourceCookiesPath =
     envCookies && fs.existsSync(envCookies)
       ? envCookies
       : fs.existsSync("/etc/secrets/cookies.txt")
         ? "/etc/secrets/cookies.txt"
         : null;
 
-  const args = [
-    "--no-playlist",
-    "--no-warnings",
-    ...(cookiesPath ? ["--cookies", cookiesPath] : []),
-    "-f",
-    "bestaudio",
-    "-o",
-    outputTemplate,
-    ...(ffmpegAvailable ? ["-x", "--audio-format", "mp3", "--audio-quality", "5"] : []),
-    watchUrl,
-  ];
-
+  let tempCookiesPath: string | null = null;
   try {
-    await execFileAsync("yt-dlp", args, { timeout: 5 * 60 * 1000 });
+    if (sourceCookiesPath) {
+      tempCookiesPath = path.join(os.tmpdir(), `contextcore-cookies-${crypto.randomUUID()}.txt`);
+      await fsp.copyFile(sourceCookiesPath, tempCookiesPath);
+    }
+
+    const buildArgs = (extraArgs: string[] = []) => [
+      "--no-playlist",
+      "--no-warnings",
+      ...(tempCookiesPath ? ["--cookies", tempCookiesPath] : []),
+      ...extraArgs,
+      "-f",
+      "bestaudio[ext=m4a]/bestaudio/best",
+      "-o",
+      outputTemplate,
+      ...(ffmpegAvailable ? ["-x", "--audio-format", "mp3", "--audio-quality", "5"] : []),
+      watchUrl,
+    ];
+
+    try {
+      await execFileAsync("yt-dlp", buildArgs(), { timeout: 5 * 60 * 1000 });
+    } catch (firstError) {
+      const errText = [
+        firstError instanceof Error ? firstError.message : String(firstError),
+        (firstError as { stderr?: string }).stderr ?? "",
+      ].join("\n");
+      if (!errText.includes("Requested format is not available")) {
+        throw firstError;
+      }
+      console.warn(
+        `[YouTube] yt-dlp format unavailable for ${videoId}; retrying with web_safari,mweb extractor client.`
+      );
+      await execFileAsync(
+        "yt-dlp",
+        buildArgs(["--extractor-args", "youtube:player_client=web_safari,mweb"]),
+        { timeout: 5 * 60 * 1000 }
+      );
+    }
+
     const files = await fsp.readdir(tempDir);
     const downloaded = files.find(f => f.startsWith("audio."));
     if (!downloaded) {
@@ -889,6 +915,10 @@ async function downloadYouTubeAudioWithYtDlp(videoId: string): Promise<{
   } catch (error) {
     await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
     throw error;
+  } finally {
+    if (tempCookiesPath) {
+      await fsp.rm(tempCookiesPath, { force: true }).catch(() => {});
+    }
   }
 }
 
